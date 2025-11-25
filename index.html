@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Поиск в таблице</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background-color: #CABA9C;
+        }
+
+        .input-wrapper {
+            display: block;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        input[type="text"] {
+            width: 80%;
+            padding: 20px;
+            font-size: 20px;
+            border: 5px solid #8A6240;
+            border-radius: 5px;
+            margin-right: 10px;
+            background-color: #CABA9C;
+        }
+
+        input[type="text"]::placeholder {
+            color: #8A6240;
+            opacity: 1;
+            font-weight: bold;
+        }
+
+        .clear {
+            background-color: #8A6240;
+            color: #CABA9C;
+            padding: 15px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .results {
+            display: block;
+            flex-direction: column;
+            align-items: flex-start;
+            width: 80%;
+            border: 5px solid #8A6240;
+            padding: 20px;
+            border-radius: 5px;
+            background-color: #CABA9C;
+            margin-bottom: 20px;
+            transition: width 0.3s ease-in-out;
+            min-height: calc(5 * 1.25em);
+            max-height: calc(5 * 1.25em);
+            overflow: hidden;
+        }
+
+        a {
+            color: #8A6240;
+        }
+
+        .results div {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: normal;
+            display: block;
+        }
+
+        span {
+            font-size: 19px;
+            color: #8A6240;
+        }
+
+        button {
+            border: none;
+            background: transparent;
+            padding: 0;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+
+        .highlight {
+            background-color: rgb(58 148 195);
+            color: black;
+            font-weight: bold;
+            font-size: inherit;
+            text-transform: inherit;
+        }
+
+        .more-btn {
+            cursor: pointer;
+            color: #8A6240;
+            font-weight: bold;
+            text-align: center;
+            padding: 5px;
+        }
+
+        .more-btn:hover {
+            background-color: rgba(138, 98, 64, 0.1);
+        }
+    </style>
+</head>
+
+<body>
+    <div style="text-align:left;display: block; width: 100%;">
+        <div class="input-wrapper">
+            <input type="text" id="search1" oninput="searchColumn(0)" placeholder="Поиск по названиям" />
+            <button class="clear" onclick="clearInput(1)">x</button>
+        </div>
+        <div id="results1" class="results"></div>
+        <div style='display: none;'>
+            <div class="input-wrapper">
+                <input type="text" id="search2" oninput="searchColumn(1)" placeholder="Поиск по ссылкам" />
+                <button class="clear" onclick="clearInput(2)">x</button>
+            </div>
+            <div id="results2" class="results"></div>
+        </div>
+    </div>
+    <script>
+        let tableData = [];
+        let allResults = [];
+
+        async function fetchData() {
+            const response = await fetch('https://script.google.com/macros/s/AKfycby5hWNOzPmdDiAOECLO3I2mNm2qqzXZT7rWtGJiSUtggQMEfZOuKx4GczF97rbKi0B4pw/exec');
+            if (!response.ok) {
+                console.error('Ошибка при загрузке данных:', response.status, response.statusText);
+                return;
+            }
+
+            const data = await response.json();
+            tableData = data.slice(1).map(row => ({
+                column1: row[0],
+                column3: row[2]
+            }));
+        }
+
+        function transliterate(text) {
+            const translitMap = {
+                а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'zh', з: 'z', и: 'i',
+                й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't',
+                у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ы: 'y', э: 'e',
+                ю: 'yu', я: 'ya',
+
+                А: 'A', Б: 'B', В: 'V', Г: 'G', Д: 'D', Е: 'E', Ё: 'Yo', Ж: 'Zh',
+                З: 'Z', И: 'I', Й: 'Y', К: 'K', Л: 'L', М: 'M', Н: 'N', О: 'O', П: 'П', Р: 'R',
+                С: 'S', Т: 'T', У: 'U', Ф: 'F', Х: 'H', Ц: 'Ts', Ч: 'Ch', Ш: 'Sh', Щ: 'Shch',
+                Ы: 'Y', Э: 'E', Ю: 'Yu', Я: 'Ya',
+
+                ё: 'e', Ё: 'E'
+            };
+
+            return text.split('').map(char => translitMap[char] || char).join('');
+        }
+
+        function createSearchVariants(text) {
+            const normalized = text.toLowerCase().trim();
+            const transliterated = transliterate(normalized);
+            const withoutSpaces = normalized.replace(/\s+/g, '');
+            const translitWithoutSpaces = transliterate(withoutSpaces);
+
+            return [normalized, transliterated, withoutSpaces, translitWithoutSpaces];
+        }
+
+        let isShowingAll = false;
+
+        function searchColumn(column) {
+            const input = document.getElementById(`search${column + 1}`).value;
+            const resultsDiv1 = document.getElementById("results1");
+            const resultsDiv2 = document.getElementById("results2");
+
+            if (input === '') {
+                resultsDiv1.innerHTML = '';
+                resultsDiv2.innerHTML = '';
+                isShowingAll = false;
+                adjustResultsHeight(resultsDiv1);
+                adjustResultsHeight(resultsDiv2);
+                return;
+            }
+
+            const searchTerm = input.toLowerCase().trim();
+            const searchTranslit = transliterate(searchTerm);
+
+            allResults = tableData.filter(row => {
+                const columnValue = column === 0 ? row.column1 : row.column3;
+                if (!columnValue) return false;
+
+                const valueLower = columnValue.toLowerCase();
+                const valueTranslit = transliterate(valueLower);
+
+                // Нормализуем текст для поиска - заменяем тире и множественные пробелы на один пробел
+                const normalizeForSearch = (text) => text.replace(/[-–—]/g, ' ').replace(/\s+/g, ' ').trim();
+
+                const normalizedValue = normalizeForSearch(valueLower);
+                const normalizedValueTranslit = normalizeForSearch(valueTranslit);
+                const normalizedSearch = normalizeForSearch(searchTerm);
+                const normalizedSearchTranslit = normalizeForSearch(searchTranslit);
+
+                // ИЗМЕНЕНО: теперь ищем вхождение в любой части текста, а не только в начале
+                const matchesOriginal = normalizedValue.includes(normalizedSearch);
+                const matchesTranslit = normalizedValueTranslit.includes(normalizedSearchTranslit);
+
+                return matchesOriginal || matchesTranslit;
+            });
+
+            isShowingAll = false;
+            updateVisibleResults();
+        }
+
+        function updateVisibleResults() {
+            const resultsDiv1 = document.getElementById("results1");
+            const resultsDiv2 = document.getElementById("results2");
+
+            const resultsToDisplay = isShowingAll ? allResults : allResults.slice(0, 5);
+
+            displayResults(resultsToDisplay, resultsDiv1, resultsDiv2);
+
+            if (allResults.length > 5) {
+                resultsDiv1.innerHTML += '<div class="more-btn" onclick="toggleShowAll()">...</div>';
+                resultsDiv2.innerHTML += '<div class="more-btn" onclick="toggleShowAll()">...</div>';
+            }
+
+            adjustResultsHeight(resultsDiv1);
+            adjustResultsHeight(resultsDiv2);
+        }
+
+        function escapeRegExp(string) {
+            return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
+        function highlightMatch(text, searchTerm) {
+            if (!searchTerm || !text) return text;
+
+            const searchLower = searchTerm.toLowerCase().trim();
+            if (!searchLower || searchLower.length < 1) return text;
+
+            const textLower = text.toLowerCase();
+            const searchTranslit = transliterate(searchLower);
+            
+            let matchPos = textLower.indexOf(searchLower);
+            let matchLength = searchLower.length;
+            let isTranslitMatch = false;
+            
+            if (matchPos === -1) {
+                const textTranslit = transliterate(textLower);
+                matchPos = textTranslit.indexOf(searchTranslit);
+                if (matchPos !== -1) {
+                    isTranslitMatch = true;
+                    matchLength = searchTranslit.length;
+                    
+                   
+                    let originalPos = 0;
+                    let translitPos = 0;
+                    
+                    for (let i = 0; i < text.length && translitPos < matchPos; i++) {
+                        const char = text[i].toLowerCase();
+                        const translitChar = transliterate(char);
+                        translitPos += translitChar.length;
+                        originalPos++;
+                    }
+                    
+                    
+                    let originalLength = 0;
+                    let currentTranslitPos = 0;
+                    
+                    for (let i = originalPos; i < text.length && currentTranslitPos < searchTranslit.length; i++) {
+                        const char = text[i].toLowerCase();
+                        const translitChar = transliterate(char);
+                        currentTranslitPos += translitChar.length;
+                        originalLength++;
+                    }
+                    
+                    matchPos = originalPos;
+                    matchLength = originalLength;
+                }
+            }
+            
+            if (matchPos !== -1) {
+                const beforeMatch = text.substring(0, matchPos);
+                const matchedPart = text.substring(matchPos, matchPos + matchLength);
+                const afterMatch = text.substring(matchPos + matchLength);
+                
+                return `${beforeMatch}<span class="highlight">${matchedPart}</span>${afterMatch}`;
+            }
+
+            return text;
+        }
+
+        function generateCyrillicVariants(latinText) {
+            const reverseTranslit = {
+                a: 'а', b: 'б', v: 'в', g: 'г', d: 'д', e: 'е', yo: 'ё', zh: 'ж', z: 'з', i: 'и',
+                y: 'й', k: 'к', l: 'л', m: 'м', n: 'н', o: 'о', p: 'п', r: 'р', s: 'с', t: 'т',
+                u: 'у', f: 'ф', h: 'х', ts: 'ц', ch: 'ч', sh: 'ш', shch: 'щ', yu: 'ю', ya: 'я'
+            };
+
+            const variants = [];
+
+            let simpleVariant = '';
+            for (let char of latinText.toLowerCase()) {
+                simpleVariant += reverseTranslit[char] || char;
+            }
+            if (simpleVariant !== latinText) variants.push(simpleVariant);
+
+            // Замена составных символов
+            let complexVariant = latinText.toLowerCase();
+            const complexReplacements = [
+                ['shch', 'щ'], ['zh', 'ж'], ['ch', 'ч'], ['sh', 'ш'], ['ts', 'ц'],
+                ['yo', 'ё'], ['yu', 'ю'], ['ya', 'я']
+            ];
+
+            complexReplacements.forEach(([lat, cyr]) => {
+                complexVariant = complexVariant.replace(new RegExp(lat, 'g'), cyr);
+            });
+
+            Object.entries(reverseTranslit).forEach(([lat, cyr]) => {
+                if (lat.length === 1) {
+                    complexVariant = complexVariant.replace(new RegExp(lat, 'g'), cyr);
+                }
+            });
+
+            if (complexVariant !== latinText.toLowerCase() && !variants.includes(complexVariant)) {
+                variants.push(complexVariant);
+            }
+
+            return variants;
+        }
+
+        function displayResults(results, resultsDiv1, resultsDiv2) {
+            const searchTerm = document.getElementById('search1').value;
+
+            resultsDiv1.innerHTML = results.length
+                ? results.map(row => `
+                    <div style="display: block; align-items: center;">
+                        <button onclick="window.open('${row.column3}', '_blank')" style="border: none; background: transparent; padding: 0; cursor: pointer;">
+                            <span>&#9834;</span> 
+                        </button>
+                        ${highlightMatch(row.column1, searchTerm)}
+                    </div>
+                `).join('')
+                : '<div>Ничего не найдено</div>';
+
+            if (searchTerm === '') {
+                resultsDiv2.innerHTML = results.length
+                    ? results.map(row => row.column3 ? `<div><a href="${row.column3}" target="_blank">${row.column3}</a></div>` : '').join('')
+                    : '<div>Ничего не найдено</div>';
+            } else {
+                resultsDiv2.innerHTML = '';
+            }
+        }
+
+        function toggleShowAll() {
+            isShowingAll = !isShowingAll;
+            updateVisibleResults();
+        }
+
+        function clearInput(fieldNumber) {
+            document.getElementById(`search${fieldNumber}`).value = '';
+            searchColumn(fieldNumber - 1);
+        }
+
+        function adjustResultsHeight(resultsDiv) {
+            if (isShowingAll) {
+                resultsDiv.style.maxHeight = 'none';
+            } else {
+                resultsDiv.style.maxHeight = 'calc(5 * 1.5em)';
+            }
+        }
+
+        window.onload = fetchData;
+
+        window.addEventListener('keydown', function (event) {
+            if (event.key === 'F5') {
+                event.preventDefault();
+                document.getElementById('search1').value = '';
+                document.getElementById('search2').value = '';
+                searchColumn(0);
+                searchColumn(1);
+            }
+        });
+    </script>
+</body>
+
+</html>
